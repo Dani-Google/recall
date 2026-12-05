@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+process.env.RECALL_HOME = mkdtempSync(join(tmpdir(), 'recall-test-'));
+const store = await import('../plugin/scripts/db.mjs');
+const { compress, parseModelJson } = await import('../plugin/scripts/compress.mjs');
+const { handleHook, buildContext } = await import('../plugin/scripts/recall.mjs');
+const { handle } = await import('../plugin/scripts/mcp.mjs');
+const { importClaudeMem } = await import('../plugin/scripts/import.mjs');
+const { parseTranscript, recordTranscript } = await import('../plugin/scripts/transcript.mjs');
+
+const fresh = () => store.open(':memory:');
+
+test('project key is the folder name on any path style', () => {
+  assert.equal(store.projectOf('E:\\OHMS\\repo\\ohms.api\\'), 'ohms.api');
+  assert.equal(store.projectOf('/home/u/code/app/'), 'app');
+});
+
+test('private and injected blocks never reach storage', () => {
+  assert.equal(store.redact('a <private>secret</private> b'), 'a [private] b');
+  assert.equal(store.redact('x<system-reminder>noise</system-reminder>y'), 'xy');
+});
+
+test('FTS query survives punctuation and operators', () => {
+  const db = fresh();
+  store.touchSession(db, 's', 'p');
+  store.saveObservation(db, 's', 'p', { type: 'bugfix', title: 'Fixed MQTT reconnect loop', narrative: 'Backoff was missing' });
+  assert.equal(store.search(db, { query: 'mqtt "reconnect" AND (' }).length, 1);
+  assert.equal(store.search(db, { query: 'nothing-here' }).length, 0);
+  assert.equal(store.search(db, { query: 'backoff', project: 'other' }).length, 0);
+});
+
+test('hook flow: capture, compress, inject context', () => {
+  const db = fresh();
+  const base = { session_id: 's1', cwd: 'E:\\work\\shop' };
+  handleHook('prompt', { ...base, prompt: 'add a cart total' }, db);
+  handleHook('tool', { ...base, tool_name: 'Edit', tool_input: { file_path: 'cart.ts' }, tool_response: 'ok' }, db);
+  handleHook('tool', { ...base, tool_name: 'TodoWrite', tool_input: {} }, db); // skipped tool
+  handleHook('tool', { ...base, tool_name: 'mcp__plugin_recall_recall__recall_search', tool_input: {} }, db); // own tool
+  let seenPrompt = '';
+  const saved = compress(db, 's1', (prompt) => {
+    seenPrompt = prompt;
+    return '```json\n{"observations":[{"type":"feature","title":"Cart total added","narrative":"Sum of line items","files":["cart.ts"]}],"summary":{"request":"cart total","completed":"done"}}\n```';
+  });
+  assert.equal(saved, 1);
+  assert.match(seenPrompt, /add a cart total/);
+  assert.match(seenPrompt, /Edit/);
+  assert.doesNotMatch(seenPrompt, /TodoWrite|recall_search/);
+  const ctx = buildContext(db, 'shop');
+  assert.match(ctx, /Cart total added/);
+  assert.match(ctx, /cart total/);
+  const out = JSON.parse(handleHook('session-start', { ...base, session_id: 's2' }, db));
+  assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+});
+
+test('failed compression keeps events for retry', () => {
+  const db = fresh();
+  store.addEvent(db, 's', 'p', 'Bash', 'ls', 'x');
+  assert.throws(() => compress(db, 's', () => { throw new Error('offline'); }), /kept for retry/);
+  assert.equal(store.claimEvents(db, 's').length, 1);
+});
+
+test('model output parser tolerates prose around JSON', () => {
+  assert.deepEqual(parseModelJson('Sure! {"observations":[],"summary":null} done').observations, []);
+  assert.throws(() => parseModelJson('no json'));
+});
+
+test('context respects the size cap', () => {
+  const db = fresh();
+  for (let i = 0; i < 60; i++) store.saveObservation(db, 's', 'big', { type: 'change', title: `Item ${i}`, narrative: 'n'.repeat(400) });
+  const ctx = buildContext(db, 'big', { ...store.settings(), contextObservations: 60, contextMaxChars: 2000 });
+  assert.ok(ctx.length <= 2000);
+  assert.match(ctx, /Item 59/); // newest kept
+});
+
+test('per-project switch overrides the global one', () => {
+  assert.equal(store.isEnabled({ enabled: false, projects: { a: 'on' } }, 'a'), true);
+  assert.equal(store.isEnabled({ enabled: true, projects: { b: 'off' } }, 'b'), false);
+  assert.equal(store.isEnabled({ enabled: true, projects: {} }, 'c'), true);
+});
+
+test('MCP: list and call tools', () => {
+  const db = fresh();
+  store.saveObservation(db, 's', 'p', { type: 'decision', title: 'Use SQLite FTS5' });
+  const tools = handle(db, { jsonrpc: '2.0', id: 1, method: 'tools/list' }).result.tools.map((t) => t.name);
+  assert.deepEqual(tools, ['recall_search', 'recall_get', 'recall_recent']);
+  const r = handle(db, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'recall_search', arguments: { query: 'sqlite' } } });
+  assert.match(r.result.content[0].text, /Use SQLite FTS5/);
+  assert.equal(handle(db, { jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+});
+
+test('claude-mem import is idempotent and keeps timestamps', () => {
+  const file = join(process.env.RECALL_HOME, 'old.db');
+  const src = new DatabaseSync(file);
+  src.exec(`CREATE TABLE observations (id INTEGER PRIMARY KEY, memory_session_id TEXT, project TEXT, text TEXT, type TEXT,
+    title TEXT, subtitle TEXT, facts TEXT, narrative TEXT, concepts TEXT, files_read TEXT, files_modified TEXT, created_at_epoch INTEGER);
+    CREATE TABLE session_summaries (id INTEGER PRIMARY KEY, memory_session_id TEXT, project TEXT, request TEXT, investigated TEXT,
+    learned TEXT, completed TEXT, next_steps TEXT, created_at_epoch INTEGER);
+    INSERT INTO observations VALUES (1,'m1','api',NULL,'gotcha','Port clash','', '["f1"]','Two services on 8080','["pattern"]','["a.ts"]','["b.ts"]',1700000000000);
+    INSERT INTO session_summaries VALUES (1,'m1','api','fix ports','checked','learned','done','next',1700000000000);`);
+  src.close();
+  const db = fresh();
+  assert.deepEqual(importClaudeMem(db, file), { observations: 1, summaries: 1, skipped: 0 });
+  assert.deepEqual(importClaudeMem(db, file), { observations: 0, summaries: 0, skipped: 2 });
+  const [o] = store.recent(db, { project: 'api' });
+  assert.equal(o.type, 'discovery');
+  assert.equal(o.created_at, 1700000000000);
+  assert.deepEqual(o.files, ['b.ts', 'a.ts']);
+});
+
+test('offline record from a transcript, once', () => {
+  const lines = [
+    { type: 'user', sessionId: 'tx1', cwd: '/code/site', message: { role: 'user', content: 'make the header sticky' } },
+    { type: 'user', sessionId: 'tx1', cwd: '/code/site', message: { role: 'user', content: '<command-name>/clear</command-name>' } },
+    { type: 'assistant', sessionId: 'tx1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'header.css' } }] } },
+    { type: 'user', sessionId: 'tx1', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'updated' }] } },
+  ];
+  const file = join(process.env.RECALL_HOME, 'tx1.jsonl');
+  writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n{"partial');
+  const t = parseTranscript(lines.map((l) => JSON.stringify(l)).join('\n'));
+  assert.deepEqual(t.prompts, ['make the header sticky']);
+  assert.equal(t.calls[0].output, 'updated');
+  const db = fresh();
+  const r = recordTranscript(db, file);
+  assert.equal(r.project, 'site');
+  assert.equal(r.events, 1);
+  assert.equal(recordTranscript(db, file).skipped, 'session already captured');
+});

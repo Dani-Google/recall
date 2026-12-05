@@ -1,0 +1,13 @@
+{
+  "name": "recall",
+  "owner": { "name": "recall" },
+  "metadata": { "description": "Recall: persistent memory for Claude Code" },
+  "plugins": [
+    {
+      "name": "recall",
+      "version": "1.0.0",
+      "source": "./plugin",
+      "description": "Persistent memory for Claude Code: each session picks up where the last one stopped."
+    }
+  ]
+}

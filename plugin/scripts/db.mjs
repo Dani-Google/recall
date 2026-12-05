@@ -1,0 +1,279 @@
+// Storage: one SQLite file (node:sqlite, built into Node >= 22.13) with FTS5 full-text search.
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, basename } from 'node:path';
+
+export const HOME = process.env.RECALL_HOME || join(homedir(), '.recall');
+
+const DEFAULTS = {
+  enabled: true,
+  model: 'haiku',          // model used to compress tool events into observations
+  claudePath: 'claude',    // headless CLI used for compression (uses your Claude login)
+  contextObservations: 25, // observations injected at session start
+  contextSummaries: 3,     // session summaries injected at session start
+  maxEventChars: 4000,     // per tool input/output, before compression
+  contextMaxChars: 10000,  // Claude Code moves larger hook output to a file, so stay under it
+  skipTools: ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'ListMcpResourcesTool', 'AskUserQuestion', 'Skill'],
+  projects: {},            // per-project override: { "<folder name>": "on" | "off" }
+};
+
+export const SETTINGS_FILE = join(HOME, 'settings.json');
+
+export function settings() {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')) };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+// Write only the keys that differ from defaults; atomic rename so a crash never leaves half a file.
+export function saveSettings(patch) {
+  let current = {};
+  try { current = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8')); } catch {}
+  const next = { ...current, ...patch };
+  mkdirSync(HOME, { recursive: true });
+  writeFileSync(SETTINGS_FILE + '.tmp', JSON.stringify(next, null, 2) + '\n');
+  renameSync(SETTINGS_FILE + '.tmp', SETTINGS_FILE);
+  return { ...DEFAULTS, ...next };
+}
+
+// A project override beats the global switch, so "off globally, on for one repo" works.
+export function isEnabled(cfg, project) {
+  const o = cfg.projects?.[project];
+  return o ? o === 'on' : cfg.enabled !== false;
+}
+
+export const DEFAULT_SETTINGS = DEFAULTS;
+
+// Project identity = the working directory's folder name (the same key the old store used, so imports line up).
+export const projectOf = (cwd) => basename(String(cwd || process.cwd()).replace(/[\\/]+$/, '')) || 'unknown';
+export const projectName = (project) => project;
+
+const MIGRATIONS = [
+  `
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY, project TEXT NOT NULL,
+    started_at INTEGER NOT NULL, ended_at INTEGER, prompt_count INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE prompts (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+    text TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  -- raw tool events waiting for compression; status 0=pending 1=done 2=claimed
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+    tool TEXT NOT NULL, input TEXT, output TEXT, created_at INTEGER NOT NULL,
+    status INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER
+  );
+  CREATE INDEX events_pending ON events(status, session_id);
+  CREATE TABLE observations (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+    type TEXT NOT NULL, title TEXT NOT NULL, narrative TEXT NOT NULL DEFAULT '',
+    facts TEXT NOT NULL DEFAULT '[]', files TEXT NOT NULL DEFAULT '[]', concepts TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX observations_project ON observations(project, created_at DESC);
+  CREATE TABLE summaries (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+    request TEXT NOT NULL DEFAULT '', completed TEXT NOT NULL DEFAULT '',
+    learned TEXT NOT NULL DEFAULT '', next_steps TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX summaries_project ON summaries(project, created_at DESC);
+
+  CREATE VIRTUAL TABLE observations_fts USING fts5(
+    title, narrative, facts, concepts, files, content='observations', content_rowid='id', tokenize='porter unicode61'
+  );
+  CREATE TRIGGER observations_ai AFTER INSERT ON observations BEGIN
+    INSERT INTO observations_fts(rowid, title, narrative, facts, concepts, files)
+    VALUES (new.id, new.title, new.narrative, new.facts, new.concepts, new.files);
+  END;
+  CREATE TRIGGER observations_ad AFTER DELETE ON observations BEGIN
+    INSERT INTO observations_fts(observations_fts, rowid, title, narrative, facts, concepts, files)
+    VALUES ('delete', old.id, old.title, old.narrative, old.facts, old.concepts, old.files);
+  END;
+  `,
+  // v2: remember which rows came from an import so re-running it only copies new rows
+  `
+  CREATE TABLE imported (
+    source TEXT NOT NULL, kind TEXT NOT NULL, source_id TEXT NOT NULL, local_id INTEGER,
+    PRIMARY KEY (source, kind, source_id)
+  );
+  `,
+];
+
+export function open(file = join(HOME, 'recall.db')) {
+  if (file !== ':memory:') mkdirSync(HOME, { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  for (let v = version; v < MIGRATIONS.length; v++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(MIGRATIONS[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  return db;
+}
+
+const now = () => Date.now();
+
+// Anything inside <private>...</private> never reaches the database.
+// Injected harness/context blocks are stripped too, so memory never re-records its own injected text.
+export const redact = (s) =>
+  s == null ? s : String(s)
+    .replace(/<private>[\s\S]*?<\/private>/gi, '[private]')
+    .replace(/<(system-reminder|recall-context)>[\s\S]*?<\/\1>/gi, '');
+
+const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + `\n…[${s.length - n} more chars]` : s);
+
+export function touchSession(db, sessionId, project) {
+  db.prepare('INSERT OR IGNORE INTO sessions (id, project, started_at) VALUES (?, ?, ?)').run(sessionId, project, now());
+}
+
+export function addPrompt(db, sessionId, project, text) {
+  touchSession(db, sessionId, project);
+  db.prepare('INSERT INTO prompts (session_id, project, text, created_at) VALUES (?, ?, ?, ?)')
+    .run(sessionId, project, redact(text), now());
+  db.prepare('UPDATE sessions SET prompt_count = prompt_count + 1 WHERE id = ?').run(sessionId);
+}
+
+export function addEvent(db, sessionId, project, tool, input, output, maxChars = 4000) {
+  touchSession(db, sessionId, project);
+  const str = (v) => clip(redact(typeof v === 'string' ? v : JSON.stringify(v ?? null)), maxChars);
+  db.prepare('INSERT INTO events (session_id, project, tool, input, output, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(sessionId, project, tool, str(input), str(output), now());
+}
+
+// Atomically claim pending events so two compressors never process the same rows.
+// Claims older than 10 minutes are treated as abandoned (crashed compressor) and reclaimed.
+export function claimEvents(db, sessionId) {
+  const stale = now() - 10 * 60 * 1000;
+  const where = sessionId ? 'AND session_id = ?' : '';
+  const args = sessionId ? [now(), stale, sessionId] : [now(), stale];
+  return db.prepare(
+    `UPDATE events SET status = 2, claimed_at = ?
+     WHERE (status = 0 OR (status = 2 AND claimed_at < ?)) ${where}
+     RETURNING id, session_id, project, tool, input, output, created_at`
+  ).all(...args).sort((a, b) => a.id - b.id);
+}
+
+export function finishEvents(db, ids, ok) {
+  if (!ids.length) return;
+  const q = ids.map(() => '?').join(',');
+  db.prepare(`UPDATE events SET status = ?, claimed_at = NULL WHERE id IN (${q})`).run(ok ? 1 : 0, ...ids);
+}
+
+// The latest few prompts of a session, oldest first: what the user was asking for.
+export function lastPrompt(db, sessionId, n = 3) {
+  return db.prepare('SELECT text FROM prompts WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, n)
+    .reverse().map((r) => r.text.slice(0, 1500)).join('\n---\n');
+}
+
+export const sessionHasEvents = (db, sessionId) =>
+  !!db.prepare('SELECT 1 FROM events WHERE session_id = ? LIMIT 1').get(sessionId);
+
+const TYPES = new Set(['decision', 'bugfix', 'feature', 'refactor', 'discovery', 'change']);
+const arr = (v) => JSON.stringify(Array.isArray(v) ? v.map(String).slice(0, 20) : []);
+
+export function saveObservation(db, sessionId, project, o, createdAt = now()) {
+  if (!o || !o.title) return null;
+  return db.prepare(
+    `INSERT INTO observations (session_id, project, type, title, narrative, facts, files, concepts, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    sessionId, project, TYPES.has(o.type) ? o.type : 'change',
+    redact(String(o.title)).slice(0, 200), redact(String(o.narrative || '')),
+    arr(o.facts), arr(o.files), arr(o.concepts), createdAt
+  ).lastInsertRowid;
+}
+
+export function saveSummary(db, sessionId, project, s, createdAt = now()) {
+  if (!s || !(s.request || s.completed || s.learned || s.next_steps)) return null;
+  const t = (v) => redact(String(v || ''));
+  return db.prepare(
+    `INSERT INTO summaries (session_id, project, request, completed, learned, next_steps, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(sessionId, project, t(s.request), t(s.completed), t(s.learned), t(s.next_steps), createdAt).lastInsertRowid;
+}
+
+const parseObs = (r) => r && { ...r, facts: JSON.parse(r.facts), files: JSON.parse(r.files), concepts: JSON.parse(r.concepts) };
+
+// Turn free text into a safe FTS5 query: each word quoted, OR-ed, so punctuation can't break syntax.
+export function ftsQuery(q) {
+  const words = String(q || '').match(/[\p{L}\p{N}_]+/gu) || [];
+  return words.map((w) => `"${w}"`).join(' OR ');
+}
+
+export function search(db, { query, project, type, limit = 20 } = {}) {
+  const fts = ftsQuery(query);
+  const lim = Math.min(Math.max(Number(limit) || 20, 1), 200);
+  const filters = [];
+  const args = [];
+  if (project) { filters.push('o.project = ?'); args.push(projectOf(project)); }
+  if (type) { filters.push('o.type = ?'); args.push(type); }
+  if (!fts) return recent(db, { project, type, limit: lim });
+  const rows = db.prepare(
+    `SELECT o.*, bm25(observations_fts, 8, 2, 3, 3, 1) AS rank
+     FROM observations_fts JOIN observations o ON o.id = observations_fts.rowid
+     WHERE observations_fts MATCH ? ${filters.map((f) => 'AND ' + f).join(' ')}
+     ORDER BY rank LIMIT ?`
+  ).all(fts, ...args, lim);
+  return rows.map(parseObs);
+}
+
+export function recent(db, { project, type, limit = 20 } = {}) {
+  const filters = [];
+  const args = [];
+  if (project) { filters.push('project = ?'); args.push(projectOf(project)); }
+  if (type) { filters.push('type = ?'); args.push(type); }
+  const where = filters.length ? 'WHERE ' + filters.join(' AND ') : '';
+  return db.prepare(`SELECT * FROM observations ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .all(...args, Math.min(Math.max(Number(limit) || 20, 1), 1_000_000)).map(parseObs);
+}
+
+export function getObservations(db, ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).map(Number).filter(Number.isInteger).slice(0, 100);
+  if (!list.length) return [];
+  return db.prepare(`SELECT * FROM observations WHERE id IN (${list.map(() => '?').join(',')}) ORDER BY id`)
+    .all(...list).map(parseObs);
+}
+
+export function recentSummaries(db, project, limit = 3) {
+  return db.prepare('SELECT * FROM summaries WHERE project = ? ORDER BY created_at DESC, id DESC LIMIT ?')
+    .all(projectOf(project), limit);
+}
+
+export function stats(db) {
+  const one = (sql) => db.prepare(sql).get().n;
+  return {
+    observations: one('SELECT COUNT(*) n FROM observations'),
+    summaries: one('SELECT COUNT(*) n FROM summaries'),
+    sessions: one('SELECT COUNT(*) n FROM sessions'),
+    pending: one('SELECT COUNT(*) n FROM events WHERE status != 1'),
+    projects: db.prepare(
+      'SELECT project, COUNT(*) observations, MAX(created_at) last FROM observations GROUP BY project ORDER BY last DESC'
+    ).all(),
+  };
+}
+
+export function forgetProject(db, project) {
+  const p = projectOf(project);
+  db.exec('BEGIN');
+  try {
+    for (const t of ['observations', 'summaries', 'events', 'prompts', 'sessions']) {
+      db.prepare(`DELETE FROM ${t} WHERE project = ?`).run(p);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}

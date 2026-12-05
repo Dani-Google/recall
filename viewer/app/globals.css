@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  --bg: #f5f1e8; --panel: #fffdf7; --ink: #151a2e; --muted: #667085; --line: #e3dcca; --accent: #c2690a;
+  --t-decision: #6d4aff; --t-bugfix: #e0344f; --t-feature: #0f9d6b;
+  --t-refactor: #0b85c9; --t-discovery: #d98a06; --t-change: #7a8499;
+}
+[data-theme=dark] {
+  --bg: #0a0f1f; --panel: #10172e; --ink: #e8ecf6; --muted: #8a94b0; --line: #212a4a; --accent: #f59e0b;
+  --t-decision: #9b86ff; --t-bugfix: #ff6a80; --t-feature: #34d399;
+  --t-refactor: #4cb5f5; --t-discovery: #fbbf24; --t-change: #94a3b8;
+}
+@theme inline {
+  --color-bg: var(--bg); --color-panel: var(--panel); --color-ink: var(--ink);
+  --color-muted: var(--muted); --color-line: var(--line); --color-accent: var(--accent);
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-head), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, monospace;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
+.chip {
+  --c: var(--t-change);
+  display: inline-flex; align-items: center; gap: .4rem; border-radius: 999px; padding: .1rem .6rem;
+  font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+  background: color-mix(in oklab, var(--c) 15%, transparent);
+  color: color-mix(in oklab, var(--c) 78%, var(--ink));
+}
+.chip::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: var(--c); }
+.label { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+@keyframes pulse-dot { 50% { opacity: .3; } }
+.live-dot { animation: pulse-dot 1.6s infinite; }

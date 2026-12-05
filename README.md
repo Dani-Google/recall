@@ -1,0 +1,111 @@
+<p align="center"><img src="assets/logo.svg" width="96" alt="Recall logo"></p>
+
+<h1 align="center">Recall</h1>
+<p align="center">Persistent memory for Claude Code. Each session picks up where the last one stopped.</p>
+
+---
+
+Recall watches what Claude does in a session (the prompts and tool calls). At the end of each turn it compresses that activity into short, searchable **observations** and a **session summary**. The next session in the same folder starts with that memory injected, and Claude can search older memory through MCP tools.
+
+Everything lives in one local SQLite file. There are no background services to keep alive and no vector server, and the core has zero npm dependencies.
+
+## What's in the box
+
+| Part | What it does |
+|---|---|
+| `plugin/` | Claude Code plugin with hooks, an MCP server and the `recall` CLI (Node ≥ 22.13, zero dependencies) |
+| `viewer/` | Next.js web viewer on `localhost:37800`: overview, live feed, search, project pages |
+| `desktop/` | Tauri tray app. It spots new Claude sessions, asks whether to record them, and lets you browse memory by project and date |
+
+## How it works
+
+```
+UserPromptSubmit ─► prompt saved
+PostToolUse      ─► tool event saved (raw, pending)
+Stop             ─► background process: pending events → claude -p (Haiku) → observations + summary
+SessionStart     ─► recent summaries + observations for this folder injected as context
+MCP              ─► recall_search · recall_get · recall_recent
+```
+
+- **Storage:** `~/.recall/recall.db` (set `RECALL_HOME` to move it), SQLite in WAL mode, with FTS5 full-text search ranked by BM25.
+- **Compression:** uses your own Claude login via the headless `claude` CLI, so no API key is needed. Failed batches stay pending and are retried at the next turn or session start. A crash never loses events.
+- **Privacy:** anything inside `<private>…</private>` is replaced before it is stored. Injected `<system-reminder>` blocks are stripped. Capture can be turned off globally or per project.
+- **Projects:** memory is keyed by the working folder's name.
+
+## Install
+
+```bash
+# in Claude Code
+/plugin marketplace add <path-or-git-url-of-this-repo>
+/plugin install recall@recall
+```
+
+Restart Claude Code. That's it: memory builds as you work.
+
+Optional: put the CLI on your PATH with `npm link` in the repo root (or run `node plugin/scripts/recall.mjs`).
+
+## CLI
+
+```
+recall status                     what Recall is doing right now
+recall search <words>             full-text search  [--project p] [--type t]
+recall recent [--today|--week]    latest observations
+recall show <id...>               full detail
+recall context                    preview what the next session here will see
+recall projects                   per-project counts and activity bars
+recall on | off [--project p|--here]
+recall record <transcript.jsonl>  save memory from a past session, offline
+recall sessions                   Claude transcripts that can be recorded
+recall compress                   process pending events now
+recall config [key] [value]       show or change settings
+recall import [--from db]         copy memory from claude-mem; re-run to sync new rows
+recall export [--out file]        JSON export
+recall forget --project p --yes   delete a project's memory
+recall doctor                     check Node, FTS5, the claude CLI and the plugin
+```
+
+## Moving over from claude-mem
+
+```bash
+recall import
+```
+
+The import opens `~/.claude-mem/claude-mem.db` **read-only** and copies observations and session summaries, keeping their original timestamps. It records which rows it has copied, so running it again only adds new rows. You can keep both tools side by side while you switch, then uninstall the old one.
+
+## Settings
+
+`~/.recall/settings.json`. Change values with `recall config <key> <value>`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | global capture switch |
+| `projects` | `{}` | per-project override, `{"my-repo": "off"}` |
+| `model` | `haiku` | model used for compression |
+| `claudePath` | `claude` | path to the Claude CLI |
+| `contextObservations` | `25` | observations injected at session start |
+| `contextSummaries` | `3` | summaries injected at session start |
+| `contextMaxChars` | `10000` | cap on injected context |
+| `maxEventChars` | `4000` | per tool input/output before compression |
+| `skipTools` | TodoWrite, … | tools never recorded |
+
+## Viewer
+
+```bash
+cd viewer && npm install && npm run build && npm start   # http://localhost:37800
+```
+
+## Desktop app
+
+```bash
+cd desktop && cargo tauri build     # or: cargo build --release
+```
+
+## Development
+
+```bash
+npm test            # node:test suite, uses a temp RECALL_HOME
+```
+
+## License
+
+MIT

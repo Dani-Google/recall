@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+desktop/target/
+desktop/gen/schemas/
+*.log
+*.db
+*.db-wal
+*.db-shm
+.env*
+release/

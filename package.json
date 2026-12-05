@@ -1,0 +1,13 @@
+{
+  "name": "recall-memory",
+  "version": "1.0.0",
+  "description": "Persistent memory for Claude Code. Local SQLite + FTS5, zero runtime dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "recall": "plugin/scripts/recall.mjs" },
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --test tests/",
+    "viewer": "npm --prefix viewer run dev"
+  }
+}
