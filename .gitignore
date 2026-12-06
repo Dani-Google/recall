@@ -10,3 +10,4 @@ desktop/gen/schemas/
 .env*
 release/
 .playwright-mcp/
+*.tsbuildinfo
