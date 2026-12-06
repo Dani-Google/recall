@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.svg" width="96" alt="Recall logo"></p>
+<p align="center"><img src="https://cdn.jsdelivr.net/npm/@radaz-tech/recall/assets/logo.svg" width="96" alt="Recall logo"></p>
 
 <h1 align="center">Recall</h1>
 <p align="center">Persistent memory for Claude Code. Each session picks up where the last one stopped.</p>
