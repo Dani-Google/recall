@@ -1,0 +1,18 @@
+:root {
+  --bg: #f8fafc; --panel: #ffffff; --panel2: #f1f5f9; --text: #0f172a; --muted: #64748b; --line: #e2e8f0;
+  --brand: #f59e0b; --brand-ink: #0f172a; --navy: #0f172a; --shadow: 0 1px 2px rgba(15,23,42,.06), 0 8px 24px rgba(15,23,42,.06);
+  --decision: #8b5cf6; --bugfix: #ef4444; --feature: #10b981; --refactor: #3b82f6; --discovery: #06b6d4; --change: #ec4899;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b1220; --panel: #111a2e; --panel2: #16213a; --text: #e2e8f0; --muted: #94a3b8; --line: #1e2b47;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25); }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+button { font: inherit; cursor: pointer; border: 0; color: inherit; background: none; }
+.btn { padding: 7px 14px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--line); transition: transform .12s, background .15s, box-shadow .15s; }
+.btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
+.btn:disabled { opacity: .55; pointer-events: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

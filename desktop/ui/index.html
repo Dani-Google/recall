@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Recall</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { display: grid; grid-template-columns: 250px 1fr; overflow: hidden; }
+  aside { background: var(--navy); color: #cbd5e1; display: flex; flex-direction: column; min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 18px 18px 12px; color: #fff; font-weight: 700; font-size: 17px; letter-spacing: .2px; }
+  .brand svg { width: 30px; height: 30px; }
+  .side-label { padding: 10px 18px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #64748b; }
+  #projects { overflow: auto; padding: 0 10px 14px; flex: 1; }
+  .proj { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 8px; text-align: left; padding: 8px 10px; border-radius: 10px; color: #cbd5e1; position: relative; transition: background .15s, color .15s; }
+  .proj:hover { background: rgba(255,255,255,.06); }
+  .proj.on { background: rgba(245,158,11,.14); color: #fff; }
+  .proj.on::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--brand); }
+  .proj b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proj .n { background: rgba(255,255,255,.1); border-radius: 99px; padding: 0 8px; font-size: 12px; align-self: center; }
+  .proj small { grid-column: 1 / -1; color: #64748b; font-size: 11.5px; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+  header { padding: 14px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { padding: 5px 13px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel2); transition: all .15s; }
+  .chip:hover { border-color: var(--brand); }
+  .chip.on { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); font-weight: 600; }
+  #q { margin-left: auto; width: 240px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); outline: none; transition: border-color .15s, box-shadow .15s; }
+  #q:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(245,158,11,.2); }
+  #scroll { overflow: auto; padding: 8px 24px 40px; flex: 1; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 22px 0 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); margin-bottom: 14px; overflow: hidden; animation: rise .3s both; }
+  .card-h { padding: 12px 16px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
+  .card-h .proj-tag { font-weight: 700; }
+  .card-h .time { color: var(--muted); margin-left: auto; font-size: 12.5px; }
+  .sum { padding: 12px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 18px; background: var(--panel2); }
+  .sum div span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+  .sum div p { margin: 2px 0 0; }
+  .obs { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; padding: 9px 16px; border-top: 1px solid var(--line); transition: background .15s; }
+  .obs:hover { background: var(--panel2); }
+  .obs .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .obs .time { color: var(--muted); font-size: 12px; }
+  .type { --c: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; padding: 2px 9px; border-radius: 99px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); }
+  .type.decision { --c: var(--decision); } .type.bugfix { --c: var(--bugfix); } .type.feature { --c: var(--feature); }
+  .type.refactor { --c: var(--refactor); } .type.discovery { --c: var(--discovery); } .type.change { --c: var(--change); }
+  .pending { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 8px; background: var(--panel); border: 1px dashed var(--brand); border-radius: 12px; animation: rise .3s both; }
+  .pending .grow { flex: 1; min-width: 0; } .pending small { color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 70px 0; }
+  #drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(480px, 92%); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0,0,0,.18); transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.2,1); overflow: auto; padding: 22px; z-index: 5; }
+  #drawer.open { transform: none; }
+  #drawer h3 { margin: 10px 0 4px; font-size: 18px; }
+  #drawer h4 { margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+  #drawer li { margin: 3px 0; } #drawer code { background: var(--panel2); padding: 1px 6px; border-radius: 6px; font-size: 12.5px; word-break: break-all; }
+  .tag { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 10px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); font-size: 12.5px; }
+  #close { float: right; font-size: 20px; width: 32px; height: 32px; border-radius: 8px; } #close:hover { background: var(--panel2); }
+</style></head>
+<body>
+<aside>
+  <div class="brand"><svg viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#1e293b"/><path d="M38 78a28 28 0 1 1 18 16" fill="none" stroke="#f59e0b" stroke-width="10" stroke-linecap="round"/><path d="M46 98l10-4-4-10" fill="none" stroke="#f59e0b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="62" r="9" fill="#e2e8f0"/></svg>Recall</div>
+  <div class="side-label">Projects</div>
+  <div id="projects"></div>
+</aside>
+<main>
+  <header>
+    <div class="chips" id="chips"></div>
+    <input id="q" type="search" placeholder="Search memory" autocomplete="off">
+  </header>
+  <div id="scroll"></div>
+  <div id="drawer"></div>
+</main>
+<script>
+const { invoke } = window.__TAURI__.core;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const FILTERS = [['quick', 'Quick session'], ['recent', 'Recent'], ['today', 'Today'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['all', 'All']];
+const st = { project: null, filter: 'recent', q: '' };
+const DAY = 864e5;
+const midnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const since = { today: () => midnight(), '7d': () => Date.now() - 7 * DAY, '30d': () => Date.now() - 30 * DAY };
+const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dayLabel = (t) => {
+  const d0 = new Date(t); d0.setHours(0, 0, 0, 0);
+  const diff = Math.round((midnight() - d0.getTime()) / DAY);
+  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d0.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+};
+const ago = (t) => { const m = Math.max(0, (Date.now() - t) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${Math.round(m)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+let sessions = [];
+
+function renderChips() {
+  document.getElementById('chips').innerHTML = FILTERS.map(([k, l]) => `<button class="chip ${st.filter === k ? 'on' : ''}" data-k="${k}">${l}</button>`).join('');
+}
+async function renderProjects() {
+  const ps = await invoke('list_projects');
+  const total = ps.reduce((a, p) => a + p.count, 0);
+  const row = (name, label, n, last) => `<button class="proj ${st.project === name ? 'on' : ''}" data-p="${esc(name ?? '')}"><b>${esc(label)}</b><span class="n">${n}</span><small>${last ? 'active ' + ago(last) : ''}</small></button>`;
+  document.getElementById('projects').innerHTML = row(null, 'All projects', total, ps[0]?.last) + ps.map((p) => row(p.project, p.project, p.count, p.last)).join('');
+}
+async function load() {
+  const f = st.filter;
+  const [rows, pending] = await Promise.all([
+    invoke('timeline', { project: st.project, since: since[f]?.() ?? null, limit: f === 'quick' ? 1 : f === 'recent' ? 10 : null, query: st.q || null }),
+    st.q ? [] : invoke('list_discovered', { all: false }),
+  ]);
+  sessions = rows;
+  const pend = pending.filter((d) => !st.project || d.project === st.project);
+  let html = '';
+  if (pend.length) {
+    html += '<h2>Not recorded yet</h2>' + pend.map((d) => `<div class="pending"><div class="grow"><b>${esc(d.project)}</b> <small>${esc(d.id.slice(0, 8))} · ${ago(d.mtime)}</small></div>${
+      d.status === 'new' ? `<button class="btn primary" data-rec="${esc(d.path)}">Record</button>` : `<small>${d.status}</small>`}</div>`).join('');
+  }
+  if (!rows.length) html += `<div class="empty">${st.q ? 'No matches.' : 'No recorded memory in this view yet.'}</div>`;
+  let day = '';
+  rows.forEach((s, i) => {
+    const dl = dayLabel(s.last_at);
+    if (dl !== day) { day = dl; html += `<h2>${esc(dl)}</h2>`; }
+    const sm = s.summary;
+    const parts = sm ? [['Request', sm.request], ['Completed', sm.completed], ['Learned', sm.learned], ['Next steps', sm.next_steps]].filter((x) => x[1]) : [];
+    html += `<div class="card" style="animation-delay:${Math.min(i, 8) * 40}ms"><div class="card-h"><span class="proj-tag">${esc(s.project)}</span><small style="color:var(--muted)">${esc(s.id.slice(0, 8))}</small><span class="time">${fmtTime(s.started_at)} – ${fmtTime(s.last_at)}</span></div>
+      ${parts.length ? `<div class="sum">${parts.map(([k, v]) => `<div><span>${k}</span><p>${esc(v)}</p></div>`).join('')}</div>` : ''}
+      ${s.observations.map((o) => `<button class="obs" data-o="${o.id}"><span class="type ${esc(o.type)}">${esc(o.type)}</span><span class="t">${esc(o.title)}</span><span class="time">${fmtTime(o.created_at)}</span></button>`).join('')}</div>`;
+  });
+  document.getElementById('scroll').innerHTML = html;
+}
+function openDrawer(id) {
+  const o = sessions.flatMap((s) => s.observations).find((x) => x.id === id);
+  if (!o) return;
+  const list = (a) => a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  const d = document.getElementById('drawer');
+  d.innerHTML = `<button id="close" aria-label="Close">×</button><span class="type ${esc(o.type)}">${esc(o.type)}</span><h3>${esc(o.title)}</h3><small style="color:var(--muted)">${new Date(o.created_at).toLocaleString()}</small>
+    <h4>Narrative</h4><p>${esc(o.narrative)}</p>
+    ${o.facts.length ? `<h4>Facts</h4>${list(o.facts)}` : ''}
+    ${o.files.length ? `<h4>Files</h4><ul>${o.files.map((f) => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
+    ${o.concepts.length ? `<h4>Concepts</h4>${o.concepts.map((c) => `<span class="tag">${esc(c)}</span>`).join('')}` : ''}`;
+  d.classList.add('open');
+}
+const refresh = () => Promise.all([renderProjects(), load()]).catch((e) => { document.getElementById('scroll').innerHTML = `<div class="empty">${esc(e)}</div>`; });
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-k],[data-p],[data-o],[data-rec],#close');
+  if (!t) { if (!e.target.closest('#drawer')) document.getElementById('drawer').classList.remove('open'); return; }
+  if (t.id === 'close') return document.getElementById('drawer').classList.remove('open');
+  if (t.dataset.o) return openDrawer(Number(t.dataset.o));
+  if (t.dataset.rec) { t.disabled = true; t.textContent = 'Recording…'; return invoke('record_session', { path: t.dataset.rec }); }
+  document.getElementById('drawer').classList.remove('open');
+  if (t.dataset.k) st.filter = t.dataset.k;
+  if (t.dataset.p !== undefined) st.project = t.dataset.p || null;
+  renderChips(); refresh();
+});
+let timer;
+document.getElementById('q').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { st.q = e.target.value.trim(); load(); }, 200); });
+window.__TAURI__.event.listen('recall-changed', refresh);
+setInterval(refresh, 30000);
+renderChips(); refresh();
+</script></body></html>

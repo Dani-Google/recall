@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Recall settings</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: 28px; }
+  h1 { margin: 0 0 4px; font-size: 20px; } p { color: var(--muted); margin: 4px 0 18px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  input { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); outline: none; }
+  input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(245,158,11,.2); }
+  #status { margin: 8px 0 18px; min-height: 20px; font-size: 13px; }
+  .ok { color: #10b981; } .bad { color: #ef4444; } .row { display: flex; gap: 10px; align-items: center; }
+  small { color: var(--muted); }
+</style></head>
+<body>
+  <h1>Settings</h1>
+  <p>Where the Recall command line tool lives. Recall Desktop runs it with Node.</p>
+  <label for="p">Path to recall.mjs</label>
+  <input id="p" spellcheck="false" placeholder="Leave empty to use the default">
+  <div id="status"></div>
+  <div class="row"><button class="btn primary" id="save">Save</button><button class="btn" id="reset">Use default</button><span id="saved"></span></div>
+  <p style="margin-top:28px"><small id="meta"></small></p>
+<script>
+const { invoke } = window.__TAURI__.core;
+const $ = (id) => document.getElementById(id);
+async function show() {
+  const s = await invoke('get_settings');
+  $('p').value = s.path;
+  $('p').placeholder = s.default || 'Leave empty to use the default (none found)';
+  $('status').innerHTML = s.exists ? '<span class="ok">recall.mjs found</span>' : '<span class="bad">recall.mjs not found - recording will fail until this is set</span>';
+  $('meta').textContent = `Data folder: ${s.home}`;
+}
+async function save(v) { await invoke('set_recall_path', { path: v }); await show(); $('saved').textContent = 'Saved'; setTimeout(() => ($('saved').textContent = ''), 1500); }
+$('save').onclick = () => save($('p').value);
+$('reset').onclick = () => save('');
+show();
+</script></body></html>
