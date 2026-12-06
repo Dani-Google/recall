@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 7777",
+    "dev": "next dev -H 127.0.0.1 -p 7777",
     "build": "next build",
-    "start": "next start -p 7777",
+    "start": "next start -H 127.0.0.1 -p 7777",
     "seed": "node scripts/seed-demo.mjs"
   },
   "dependencies": {

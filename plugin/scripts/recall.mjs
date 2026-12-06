@@ -52,7 +52,7 @@ async function ensureViewer(cfg) {
   if (await portOpen(cfg.viewerPort)) return 'running';
   const next = join(cfg.viewerDir, 'node_modules', 'next', 'dist', 'bin', 'next');
   if (!existsSync(next) || !existsSync(join(cfg.viewerDir, '.next', 'BUILD_ID'))) return 'not built';
-  spawn(process.execPath, [next, 'start', '-p', String(cfg.viewerPort)],
+  spawn(process.execPath, [next, 'start', '-H', '127.0.0.1', '-p', String(cfg.viewerPort)],
     { cwd: cfg.viewerDir, detached: true, stdio: 'ignore', windowsHide: true }).unref();
   return 'started';
 }
