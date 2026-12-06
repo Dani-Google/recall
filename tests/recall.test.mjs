@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 process.env.RECALL_HOME = mkdtempSync(join(tmpdir(), 'recall-test-'));
 const store = await import('../plugin/scripts/db.mjs');
 const { compress, parseModelJson } = await import('../plugin/scripts/compress.mjs');
-const { handleHook, buildContext } = await import('../plugin/scripts/recall.mjs');
+const { handleHook, buildContext, viewerUrl } = await import('../plugin/scripts/recall.mjs');
 const { handle } = await import('../plugin/scripts/mcp.mjs');
 const { importClaudeMem } = await import('../plugin/scripts/import.mjs');
 const { parseTranscript, recordTranscript } = await import('../plugin/scripts/transcript.mjs');
@@ -129,4 +129,27 @@ test('offline record from a transcript, once', () => {
   assert.equal(r.project, 'site');
   assert.equal(r.events, 1);
   assert.equal(recordTranscript(db, file).skipped, 'session already captured');
+});
+
+test('session start links the project viewer page once viewerDir is set', async () => {
+  const db = fresh();
+  const input = { session_id: 'v1', cwd: '/code/my shop' };
+  assert.equal(handleHook('session-start', input, db), '');
+  // a folder without a build: the background launcher only logs, the link is still shown
+  store.saveSettings({ viewerDir: join(process.env.RECALL_HOME, 'no-viewer') });
+  const out = JSON.parse(handleHook('session-start', input, db));
+  const { projectId } = await import('../plugin/scripts/pid.mjs');
+  assert.equal(out.systemMessage, `Recall viewer: http://localhost:7777/project?p=${projectId('my shop')}`);
+  assert.match(projectId('my shop'), /^[0-9a-z]{14}$/);
+  assert.notEqual(projectId('shop'), projectId('shop2'));
+  assert.equal(viewerUrl({ viewerPort: 8000 }, 'x'), `http://localhost:8000/project?p=${projectId('x')}`);
+  store.saveSettings({ viewerDir: '' });
+});
+
+test('hooks remember the project folder for the viewer header', () => {
+  const db = fresh();
+  handleHook('prompt', { session_id: 'c1', cwd: '/work/shop', prompt: 'hi' }, db);
+  handleHook('tool', { session_id: 'c1', cwd: '/work/shop', tool_name: 'Bash', tool_input: 'ls' }, db);
+  assert.equal(store.projectPath(db, 'shop'), '/work/shop');
+  assert.equal(store.projectPath(db, 'nope'), null);
 });

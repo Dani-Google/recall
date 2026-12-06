@@ -9,3 +9,4 @@ desktop/gen/schemas/
 *.db-shm
 .env*
 release/
+.playwright-mcp/

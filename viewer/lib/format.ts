@@ -10,4 +10,7 @@ export function ago(ms: number, now = Date.now()): string {
 }
 export const full = (ms: number) =>
   new Date(ms).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
-export const projectLink = (p: string) => `/project?p=${encodeURIComponent(p)}`;
+import { projectId } from '../../plugin/scripts/pid.mjs';
+
+export { projectId };
+export const projectLink = (p: string) => `/project?p=${projectId(p)}`;

@@ -16,6 +16,8 @@ const DEFAULTS = {
   contextMaxChars: 10000,  // Claude Code moves larger hook output to a file, so stay under it
   skipTools: ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'ListMcpResourcesTool', 'AskUserQuestion', 'Skill'],
   projects: {},            // per-project override: { "<folder name>": "on" | "off" }
+  viewerDir: '',           // recall/viewer folder; when set, session start launches the viewer if it is down
+  viewerPort: 7777,
 };
 
 export const SETTINGS_FILE = join(HOME, 'settings.json');
@@ -102,6 +104,8 @@ const MIGRATIONS = [
     PRIMARY KEY (source, kind, source_id)
   );
   `,
+  // v3: keep the session's working folder so the viewer can show where a project lives
+  `ALTER TABLE sessions ADD COLUMN cwd TEXT;`,
 ];
 
 export function open(file = join(HOME, 'recall.db')) {
@@ -134,8 +138,15 @@ export const redact = (s) =>
 
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + `\n…[${s.length - n} more chars]` : s);
 
-export function touchSession(db, sessionId, project) {
+export function touchSession(db, sessionId, project, cwd) {
   db.prepare('INSERT OR IGNORE INTO sessions (id, project, started_at) VALUES (?, ?, ?)').run(sessionId, project, now());
+  if (cwd) db.prepare('UPDATE sessions SET cwd = ? WHERE id = ? AND cwd IS NULL').run(String(cwd), sessionId);
+}
+
+// Latest known working folder of a project, or null for imported or older sessions.
+export function projectPath(db, project) {
+  return db.prepare('SELECT cwd FROM sessions WHERE project = ? AND cwd IS NOT NULL ORDER BY started_at DESC LIMIT 1')
+    .get(project)?.cwd ?? null;
 }
 
 export function addPrompt(db, sessionId, project, text) {

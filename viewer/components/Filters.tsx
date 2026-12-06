@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { TYPES } from '@/lib/recall';
+import { projectId } from '@/lib/format';
 
 const href = (base: string, p: Record<string, string | undefined>) => {
   const qs = new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString();
@@ -12,12 +13,12 @@ export default function Filters({ base, project, type, projects }: { base: strin
   return (
     <div className="mb-5 space-y-2">
       <div className="flex flex-wrap gap-2">
-        <Link href={href(base, { project })} className={pill(!type)}>All types</Link>
-        {TYPES.map((t) => <Link key={t} href={href(base, { project, type: t })} className={pill(type === t)}>{t}</Link>)}
+        <Link href={href(base, { project: project && projectId(project) })} className={pill(!type)}>All types</Link>
+        {TYPES.map((t) => <Link key={t} href={href(base, { project: project && projectId(project), type: t })} className={pill(type === t)}>{t}</Link>)}
       </div>
       <div className="flex flex-wrap gap-2">
         <Link href={href(base, { type })} className={pill(!project)}>All projects</Link>
-        {projects.map((p) => <Link key={p} href={href(base, { project: p, type })} className={pill(project === p)}>{p}</Link>)}
+        {projects.map((p) => <Link key={p} href={href(base, { project: projectId(p), type })} className={pill(project === p)}>{p}</Link>)}
       </div>
     </div>
   );

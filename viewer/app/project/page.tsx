@@ -1,20 +1,24 @@
 import { notFound } from 'next/navigation';
 import { ObsList } from '@/components/ObsRow';
 import { Spectrum } from '@/components/Charts';
-import { getRecent, getSummaries } from '@/lib/recall';
+import { getProjectPath, getRecent, getSummaries, resolveProject } from '@/lib/recall';
 import { ago, full } from '@/lib/format';
 
 export default async function ProjectPage({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
-  const { p } = await searchParams;
+  const p = resolveProject((await searchParams).p);
   if (!p) notFound();
+  const path = getProjectPath(p);
   const obs = getRecent({ project: p, limit: 100 });
   const sums = getSummaries(p, 5);
   if (!obs.length && !sums.length) notFound();
   const sections = [['request', 'Asked'], ['completed', 'Done'], ['learned', 'Learned'], ['next_steps', 'Next']] as const;
   return (
     <>
-      <p className="label">Project</p>
-      <h1 className="mt-1 font-display text-4xl font-bold tracking-tight">{p}</h1>
+      <header className="border-b border-line pb-5">
+        <p className="label">Project</p>
+        <h1 className="mt-1 font-display text-4xl font-bold tracking-tight">{p}</h1>
+        <p className="mt-2 break-all font-mono text-xs text-muted" title="Working folder">{path ?? 'Folder not recorded yet (imported memory)'}</p>
+      </header>
       <p className="mt-2 text-sm text-muted">{obs.length} observations, {sums.length} recent summaries{obs[0] && <>, last activity <span suppressHydrationWarning>{ago(obs[0].created_at)}</span></>}</p>
       <div className="mt-5"><Spectrum items={obs} className="h-3" /></div>
 

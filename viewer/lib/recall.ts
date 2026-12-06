@@ -1,5 +1,6 @@
 // Server-only, read-only access to the Recall store through the plugin's db.mjs.
 import * as dbModule from '../../plugin/scripts/db.mjs';
+import { projectId } from '../../plugin/scripts/pid.mjs';
 
 // db.mjs is untyped JS; its inferred signatures are too narrow, so treat it as any.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,6 +44,10 @@ export const getObservation = (id: number) =>
   withDb((d) => (db.getObservations(d, [id]) as Observation[])[0]);
 export const getSummaries = (project: string, limit = 6) =>
   withDb((d) => db.recentSummaries(d, project, limit) as Summary[]);
+export const getProjectPath = (project: string) => withDb((d) => db.projectPath(d, project) as string | null);
+// URLs carry an opaque project id; map it back to the folder name, or undefined when unknown.
+export const resolveProject = (id?: string | null) =>
+  id ? getStats().projects.find((p) => projectId(p.project) === id)?.project : undefined;
 
 // shortcut: charts bucket every observation in JS; move to a GROUP BY query past ~100k rows.
 export const getSample = () => getRecent({ limit: 1_000_000 });

@@ -6,7 +6,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
+import { connect } from 'node:net';
 import * as store from './db.mjs';
+import { projectId } from './pid.mjs';
 import { compress } from './compress.mjs';
 import { serveMcp } from './mcp.mjs';
 import { importClaudeMem, DEFAULT_SOURCE } from './import.mjs';
@@ -31,6 +33,27 @@ const readStdin = () => {
 function compressInBackground(sessionId) {
   const args = [SELF, 'compress', ...(sessionId ? [sessionId] : [])];
   spawn(process.execPath, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+}
+
+// ---------- viewer ----------
+export const viewerUrl = (cfg, project) => `http://localhost:${cfg.viewerPort}/project?p=${projectId(project)}`;
+
+const portOpen = (port) => new Promise((done) => {
+  const s = connect(port, '127.0.0.1');
+  s.setTimeout(500, () => { s.destroy(); done(false); });
+  s.once('connect', () => { s.destroy(); done(true); });
+  s.once('error', () => done(false));
+});
+
+// Start the built Next.js viewer unless something already listens on its port.
+async function ensureViewer(cfg) {
+  if (!cfg.viewerDir) return 'off';
+  if (await portOpen(cfg.viewerPort)) return 'running';
+  const next = join(cfg.viewerDir, 'node_modules', 'next', 'dist', 'bin', 'next');
+  if (!existsSync(next) || !existsSync(join(cfg.viewerDir, '.next', 'BUILD_ID'))) return 'not built';
+  spawn(process.execPath, [next, 'start', '-p', String(cfg.viewerPort)],
+    { cwd: cfg.viewerDir, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  return 'started';
 }
 
 // Interactive compression: a child process does the blocking work and streams progress,
@@ -94,14 +117,22 @@ export function handleHook(event, input, db = store.open()) {
     case 'session-start': {
       compressInBackground(); // recover anything a crashed or interrupted session left pending
       const ctx = buildContext(db, project, cfg);
-      return ctx ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } }) : '';
+      const out = ctx ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } } : {};
+      if (cfg.viewerDir) {
+        // The port check is async and the hook must stay fast, so a detached child starts the viewer.
+        spawn(process.execPath, [SELF, 'viewer', '--ensure'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        out.systemMessage = `Recall viewer: ${viewerUrl(cfg, project)}`;
+      }
+      return Object.keys(out).length ? JSON.stringify(out) : '';
     }
     case 'prompt':
+      store.touchSession(db, sid, project, input.cwd);
       if (input.prompt) store.addPrompt(db, sid, project, input.prompt);
       return '';
     case 'tool': {
       const tool = input.tool_name || '?';
       if (cfg.skipTools.includes(tool) || OWN_TOOL.test(tool)) return '';
+      store.touchSession(db, sid, project, input.cwd);
       store.addEvent(db, sid, project, tool, input.tool_input, input.tool_response ?? input.error, cfg.maxEventChars);
       return '';
     }
@@ -187,6 +218,7 @@ const HELP = [
     ['export', 'write memory as JSON  [--project p] [--out file]'],
     ['forget --project p', 'delete all memory for a project'],
     ['doctor', 'check Node, SQLite, the claude CLI and the plugin'],
+    ['viewer [--dir path]', 'start the web viewer, print this project page; then autostarts per session'],
   ]],
   ['Integration', [
     ['mcp', 'MCP server over stdio (used by the plugin)'],
@@ -253,6 +285,11 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
   if (cmd === 'mcp') return serveMcp();
+  if (cmd === 'viewer' && args.includes('--ensure')) {
+    const r = await ensureViewer(store.settings());
+    if (r === 'not built') log('viewer not started: viewerDir has no build (run npm install && npm run build there)');
+    return;
+  }
   if (cmd === 'compress' && (process.env.RECALL_CHILD || args.includes('--progress') || !process.stdout.isTTY)) {
     if (process.env.RECALL_CHILD) return;
     const progress = args.includes('--progress');
@@ -390,6 +427,14 @@ export async function main(argv = process.argv.slice(2)) {
       check(pluginInstalled(), 'plugin installed in Claude Code', '/plugin marketplace add <repo> then /plugin install recall');
       if (existsSync(DEFAULT_SOURCE)) warn(`claude-mem data found ${c.gray('→ recall import')}`);
       return;
+    }
+    case 'viewer': {
+      if (flags.dir) store.saveSettings({ viewerDir: resolve(flags.dir) });
+      const cfg = store.settings();
+      if (!cfg.viewerDir) return fail('viewer not set up: recall viewer --dir <path to recall/viewer>');
+      const r = await ensureViewer(cfg);
+      if (r === 'not built') return fail(`build it first: cd "${cfg.viewerDir}" && npm install && npm run build`);
+      return ok(`viewer ${r}: ${viewerUrl(cfg, project || here())}`);
     }
     case 'version': case '--version': case '-v':
       return console.log(VERSION);
