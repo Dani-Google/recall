@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.1.0 (2026-12-07)
+
+- The viewer starts on its own at session start once `recall viewer --dir <path>` has been run, and the
+  session start message links the current project's page.
+- Viewer URLs carry a hashed project id instead of the folder name.
+- Sessions record their working folder; the project page header shows it.
+- Overview page: welcome card, token figures (memory size, per-session context, compression use) and
+  install details.
+- Compression records its token use and how much raw tool output it compressed.
+- Daily check for a newer version, shown at session start and in `recall status`; `recall upgrade`
+  updates the CLI and the Claude Code plugin.
+- The viewer moved to port 7777 and listens on `127.0.0.1` only.
+- The CLI works when started through a symlink (`npm link`).
+- Published to npm as `@radaz-tech/recall`.
+
+## 1.0.1 (2026-12-07)
+
+- README logo loads from jsDelivr so it shows on npm.
+
+## 1.0.0 (2026-12-05)
+
+- First release: hooks, compression into observations and summaries, SQLite full-text search, MCP tools,
+  CLI, claude-mem import, web viewer and Tauri tray app.

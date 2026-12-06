@@ -114,6 +114,10 @@ cd desktop && cargo tauri build     # or: cargo build --release
 npm test            # node:test suite, uses a temp RECALL_HOME
 ```
 
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT

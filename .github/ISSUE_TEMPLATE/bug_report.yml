@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a problem with Recall
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problems do not belong here. See SECURITY.md. Remove keys, private memory and transcript content before posting."
+  - type: input
+    id: version
+    attributes:
+      label: Recall version
+      description: Output of `recall --version`.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Hooks / capture
+        - Compression
+        - Session start context
+        - Search / MCP tools
+        - CLI
+        - claude-mem import
+        - Viewer
+        - Desktop app
+        - Install / upgrade
+        - Other
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: output
+    attributes:
+      label: recall doctor output and relevant lines of ~/.recall/recall.log
+      description: Remove private memory, prompts and paths you do not want to share.
+      render: text
