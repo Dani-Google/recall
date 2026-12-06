@@ -107,6 +107,12 @@ const MIGRATIONS = [
   `,
   // v3: keep the session's working folder so the viewer can show where a project lives
   `ALTER TABLE sessions ADD COLUMN cwd TEXT;`,
+  // v4: token use of each compression call, and how much raw tool output it turned into memory
+  `CREATE TABLE usage (
+    id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, project TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+    raw_chars INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  );`,
 ];
 
 export function open(file = join(HOME, 'recall.db')) {
@@ -263,6 +269,21 @@ export function recentSummaries(db, project, limit = 3) {
     .all(projectOf(project), limit);
 }
 
+export function addUsage(db, sessionId, project, u) {
+  db.prepare('INSERT INTO usage (session_id, project, input_tokens, output_tokens, raw_chars, cost_usd, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(sessionId, project, u.input || 0, u.output || 0, u.raw || 0, u.cost || 0, now());
+}
+
+// Token figures for the viewer. Memory size is estimated at 4 characters per token.
+export function tokenStats(db) {
+  const mem = db.prepare(`SELECT
+    (SELECT COALESCE(SUM(length(title) + length(narrative) + length(facts) + length(files) + length(concepts)), 0) FROM observations) +
+    (SELECT COALESCE(SUM(length(request) + length(completed) + length(learned) + length(next_steps)), 0) FROM summaries) n`).get().n;
+  const u = db.prepare(`SELECT COUNT(*) runs, COALESCE(SUM(input_tokens), 0) input, COALESCE(SUM(output_tokens), 0) output,
+    COALESCE(SUM(raw_chars), 0) raw, COALESCE(SUM(cost_usd), 0) cost, MIN(created_at) since FROM usage`).get();
+  return { memory: Math.round(mem / 4), runs: u.runs, input: u.input, output: u.output, raw: Math.round(u.raw / 4), cost: u.cost, since: u.since };
+}
+
 export function stats(db) {
   const one = (sql) => db.prepare(sql).get().n;
   return {
@@ -270,6 +291,7 @@ export function stats(db) {
     summaries: one('SELECT COUNT(*) n FROM summaries'),
     sessions: one('SELECT COUNT(*) n FROM sessions'),
     pending: one('SELECT COUNT(*) n FROM events WHERE status != 1'),
+    first: db.prepare('SELECT MIN(created_at) n FROM observations').get().n,
     projects: db.prepare(
       'SELECT project, COUNT(*) observations, MAX(created_at) last FROM observations GROUP BY project ORDER BY last DESC'
     ).all(),

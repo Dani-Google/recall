@@ -1,6 +1,6 @@
 // Turns raw tool events into structured observations + a turn summary via the headless Claude CLI.
 import { spawnSync } from 'node:child_process';
-import { claimEvents, finishEvents, lastPrompt, saveObservation, saveSummary, settings } from './db.mjs';
+import { addUsage, claimEvents, finishEvents, lastPrompt, saveObservation, saveSummary, settings } from './db.mjs';
 
 const SYSTEM = `You are a memory recorder for a coding assistant. You read a log of tool calls from one work turn
 and write durable memory a future session will need. Ignore noise (directory listings, failed retries, trivia).
@@ -47,7 +47,15 @@ function askClaude(input, cfg) {
   if (r.status !== 0) throw new Error(`claude exited ${r.status}: ${(r.stderr || r.stdout || '').slice(0, 500)}`);
   const envelope = JSON.parse(r.stdout);
   if (envelope.is_error) throw new Error(`claude error: ${envelope.result}`);
-  return envelope.result;
+  const u = envelope.usage || {};
+  return {
+    text: envelope.result,
+    usage: {
+      input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0),
+      output: u.output_tokens || 0,
+      cost: envelope.total_cost_usd || 0,
+    },
+  };
 }
 
 // Process every pending event (optionally for one session). Failures put events back to pending.
@@ -64,11 +72,14 @@ export function compress(db, sessionId, ask = askClaude, onProgress = () => {}) 
   for (const [sid, evs] of jobs) {
     const ids = evs.map((e) => e.id);
     try {
-      const out = parseModelJson(ask(buildPrompt(lastPrompt(db, sid), evs), cfg));
+      const res = ask(buildPrompt(lastPrompt(db, sid), evs), cfg); // a string, or { text, usage } from askClaude
+      const out = parseModelJson(typeof res === 'string' ? res : res.text);
+      const raw = evs.reduce((n, e) => n + (e.input?.length || 0) + (e.output?.length || 0), 0);
       db.exec('BEGIN');
       try {
         for (const o of out.observations) if (saveObservation(db, sid, evs[0].project, o)) saved++;
         saveSummary(db, sid, evs[0].project, out.summary);
+        addUsage(db, sid, evs[0].project, { ...(typeof res === 'string' ? {} : res.usage), raw });
         finishEvents(db, ids, true);
         db.exec('COMMIT');
       } catch (e) {

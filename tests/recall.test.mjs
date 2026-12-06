@@ -161,3 +161,18 @@ test('version compare for the update check', () => {
   assert.equal(newer('2.0', '1.9.9'), true);
   assert.match(VERSION, /^\d+\.\d+\.\d+$/);
 });
+
+test('compression records token use and raw size for the overview', () => {
+  const db = fresh();
+  store.addEvent(db, 'u1', 'shop', 'Bash', 'npm test', 'x'.repeat(400));
+  const reply = '{"observations":[{"type":"change","title":"Tests run","narrative":"All green"}],"summary":{"request":"run tests"}}';
+  compress(db, 'u1', () => ({ text: reply, usage: { input: 1200, output: 80, cost: 0.002 } }));
+  const t = store.tokenStats(db);
+  assert.equal(t.runs, 1);
+  assert.equal(t.input, 1200);
+  assert.equal(t.output, 80);
+  assert.ok(t.raw >= 100, 'raw tool output counted');
+  assert.ok(t.memory > 0);
+  compress(db, 'none', () => reply); // nothing pending: no extra usage row
+  assert.equal(store.tokenStats(db).runs, 1);
+});

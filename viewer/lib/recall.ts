@@ -1,4 +1,7 @@
 // Server-only, read-only access to the Recall store through the plugin's db.mjs.
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import plugin from '../../plugin/.claude-plugin/plugin.json';
 import * as dbModule from '../../plugin/scripts/db.mjs';
 import { projectId } from '../../plugin/scripts/pid.mjs';
 
@@ -18,7 +21,7 @@ export interface Summary {
   learned: string; next_steps: string; created_at: number;
 }
 export interface Stats {
-  observations: number; summaries: number; sessions: number; pending: number;
+  observations: number; summaries: number; sessions: number; pending: number; first: number | null;
   projects: { project: string; observations: number; last: number }[];
 }
 
@@ -44,6 +47,16 @@ export const getObservation = (id: number) =>
   withDb((d) => (db.getObservations(d, [id]) as Observation[])[0]);
 export const getSummaries = (project: string, limit = 6) =>
   withDb((d) => db.recentSummaries(d, project, limit) as Summary[]);
+export interface Tokens { memory: number; runs: number; input: number; output: number; raw: number; cost: number; since: number | null }
+export const getTokens = () => withDb((d) => db.tokenStats(d) as Tokens);
+export function getInfo() {
+  const cfg = db.settings();
+  const file = join(db.HOME, 'recall.db');
+  let size = 0;
+  try { size = statSync(file).size; } catch {}
+  return { version: plugin.version as string, file, size, enabled: cfg.enabled !== false, model: cfg.model as string,
+    contextTokens: Math.round(cfg.contextMaxChars / 4) };
+}
 export const getProjectPath = (project: string) => withDb((d) => db.projectPath(d, project) as string | null);
 // URLs carry an opaque project id; map it back to the folder name, or undefined when unknown.
 export const resolveProject = (id?: string | null) =>

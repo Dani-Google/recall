@@ -8,6 +8,9 @@ export function ago(ms: number, now = Date.now()): string {
   const d = Math.round(h / 24);
   return d < 60 ? `${d}d ago` : new Date(ms).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
 }
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+export const num = (n: number) => compact.format(n);
+export const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const full = (ms: number) =>
   new Date(ms).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
 import { projectId } from '../../plugin/scripts/pid.mjs';
