@@ -2,7 +2,7 @@
 // Recall CLI: Claude Code hook handler, MCP server and user commands.
 import { readFileSync, appendFileSync, mkdirSync, statSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
@@ -15,8 +15,9 @@ import { importClaudeMem, DEFAULT_SOURCE } from './import.mjs';
 import { recordTranscript } from './transcript.mjs';
 import { c, banner, spinner, ok, warn, fail, kv, typeTag } from './ui.mjs';
 
-export const VERSION = '1.0.0';
 const SELF = fileURLToPath(import.meta.url);
+// plugin.json ships in both the npm package and the Claude Code plugin cache, so it is the one version source.
+export const VERSION = JSON.parse(readFileSync(join(dirname(SELF), '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 
 function log(msg) {
   try {
@@ -54,6 +55,32 @@ async function ensureViewer(cfg) {
   spawn(process.execPath, [next, 'start', '-p', String(cfg.viewerPort)],
     { cwd: cfg.viewerDir, detached: true, stdio: 'ignore', windowsHide: true }).unref();
   return 'started';
+}
+
+// ---------- updates ----------
+const PKG = '@radaz-tech/recall';
+const DAY = 24 * 60 * 60 * 1000;
+const updateFile = () => join(store.HOME, 'update.json');
+export const newer = (a, b) => {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+const readUpdate = () => { try { return JSON.parse(readFileSync(updateFile(), 'utf8')); } catch { return {}; } };
+
+// Asks the public npm registry for the latest version. Sends nothing about the user or their memory.
+async function checkUpdate() {
+  const r = await fetch(`https://registry.npmjs.org/${PKG}/latest`, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) throw new Error(`npm registry answered ${r.status}`);
+  const { version } = await r.json();
+  mkdirSync(store.HOME, { recursive: true });
+  writeFileSync(updateFile(), JSON.stringify({ checked: Date.now(), latest: version }));
+  return version;
+}
+
+export function updateNote() {
+  const u = readUpdate();
+  return u.latest && newer(u.latest, VERSION) ? `Recall ${u.latest} is available (you have ${VERSION}). Update with: recall upgrade` : '';
 }
 
 // Interactive compression: a child process does the blocking work and streams progress,
@@ -118,11 +145,17 @@ export function handleHook(event, input, db = store.open()) {
       compressInBackground(); // recover anything a crashed or interrupted session left pending
       const ctx = buildContext(db, project, cfg);
       const out = ctx ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: ctx } } : {};
+      if (cfg.updateCheck && Date.now() - (readUpdate().checked || 0) > DAY) {
+        spawn(process.execPath, [SELF, 'update-check'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }
+      const notes = [];
+      if (cfg.updateCheck && updateNote()) notes.push(updateNote());
       if (cfg.viewerDir) {
         // The port check is async and the hook must stay fast, so a detached child starts the viewer.
         spawn(process.execPath, [SELF, 'viewer', '--ensure'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-        out.systemMessage = `Recall viewer: ${viewerUrl(cfg, project)}`;
+        notes.push(`Recall viewer: ${viewerUrl(cfg, project)}`);
       }
+      if (notes.length) out.systemMessage = notes.join('\n');
       return Object.keys(out).length ? JSON.stringify(out) : '';
     }
     case 'prompt':
@@ -218,6 +251,7 @@ const HELP = [
     ['export', 'write memory as JSON  [--project p] [--out file]'],
     ['forget --project p', 'delete all memory for a project'],
     ['doctor', 'check Node, SQLite, the claude CLI and the plugin'],
+    ['upgrade', 'update the CLI and the Claude Code plugin to the latest version'],
     ['viewer [--dir path]', 'start the web viewer, print this project page; then autostarts per session'],
   ]],
   ['Integration', [
@@ -253,6 +287,7 @@ async function status(db) {
   kv('last saved', last ? `${ago(last.created_at)} · ${short(last.title, 60)}` : c.gray('never'));
   kv('database', `${join(store.HOME, 'recall.db')} ${c.gray(mb(fileSize(join(store.HOME, 'recall.db'))))}`);
   kv('model', cfg.model);
+  kv('version', updateNote() ? c.gold(updateNote()) : `${VERSION}${readUpdate().latest ? c.gray(' (latest)') : ''}`);
 }
 
 function listSessions(db) {
@@ -285,6 +320,10 @@ export async function main(argv = process.argv.slice(2)) {
     return;
   }
   if (cmd === 'mcp') return serveMcp();
+  if (cmd === 'update-check') {
+    try { await checkUpdate(); } catch (e) { log(`update check failed: ${e.message}`); }
+    return;
+  }
   if (cmd === 'viewer' && args.includes('--ensure')) {
     const r = await ensureViewer(store.settings());
     if (r === 'not built') log('viewer not started: viewerDir has no build (run npm install && npm run build there)');
@@ -435,6 +474,20 @@ export async function main(argv = process.argv.slice(2)) {
       const r = await ensureViewer(cfg);
       if (r === 'not built') return fail(`build it first: cd "${cfg.viewerDir}" && npm install && npm run build`);
       return ok(`viewer ${r}: ${viewerUrl(cfg, project || here())}`);
+    }
+    case 'upgrade': {
+      let latest;
+      try { latest = await checkUpdate(); } catch (e) { return fail(`could not reach the npm registry: ${e.message}`); }
+      if (!newer(latest, VERSION) && !flags.force) return ok(`already on the latest version (${VERSION})`);
+      const run = (bin, a) => spawnSync(bin, a, { stdio: 'inherit', shell: true, windowsHide: true }).status === 0;
+      if (run('npm', ['install', '-g', `${PKG}@latest`])) ok(`CLI updated to ${latest}`);
+      else warn(`CLI update failed. Run it yourself: npm install -g ${PKG}@latest`);
+      if (pluginInstalled()) {
+        run('claude', ['plugin', 'marketplace', 'update', 'recall']);
+        if (run('claude', ['plugin', 'update', 'recall@recall'])) ok('Claude Code plugin updated. Restart Claude Code to load it.');
+        else warn('Plugin update failed. In Claude Code run: /plugin update recall@recall');
+      }
+      return;
     }
     case 'version': case '--version': case '-v':
       return console.log(VERSION);

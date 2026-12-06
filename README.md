@@ -29,7 +29,7 @@ MCP              ─► recall_search · recall_get · recall_recent
 
 - **Storage:** `~/.recall/recall.db` (set `RECALL_HOME` to move it), SQLite in WAL mode, with FTS5 full-text search ranked by BM25.
 - **Compression:** uses your own Claude login via the headless `claude` CLI, so no API key is needed. Failed batches stay pending and are retried at the next turn or session start. A crash never loses events.
-- **Privacy:** anything inside `<private>…</private>` is replaced before it is stored. Injected `<system-reminder>` blocks are stripped. Capture can be turned off globally or per project.
+- **Privacy:** anything inside `<private>…</private>` is replaced before it is stored. Injected `<system-reminder>` blocks are stripped. Capture can be turned off globally or per project. The only network call besides compression is a once-a-day version check against the public npm registry (it sends nothing about you or your memory); turn it off with `recall config updateCheck false`.
 - **Projects:** memory is keyed by the working folder's name.
 
 ## Install
@@ -62,6 +62,8 @@ recall import [--from db]         copy memory from claude-mem; re-run to sync ne
 recall export [--out file]        JSON export
 recall forget --project p --yes   delete a project's memory
 recall doctor                     check Node, FTS5, the claude CLI and the plugin
+recall upgrade                    update the CLI and the Claude Code plugin to the latest version
+recall viewer [--dir path]        start the web viewer, print this project's page
 ```
 
 ## Moving over from claude-mem
@@ -87,12 +89,18 @@ The import opens `~/.claude-mem/claude-mem.db` **read-only** and copies observat
 | `contextMaxChars` | `10000` | cap on injected context |
 | `maxEventChars` | `4000` | per tool input/output before compression |
 | `skipTools` | TodoWrite, … | tools never recorded |
+| `viewerDir` | `""` | path to `viewer/`; when set, session start launches the viewer if it is down and links the project's page |
+| `viewerPort` | `7777` | viewer port |
+| `updateCheck` | `true` | daily check for a newer version, shown at session start and in `recall status` |
 
 ## Viewer
 
 ```bash
-cd viewer && npm install && npm run build && npm start   # http://localhost:7777
+cd viewer && npm install && npm run build
+recall viewer --dir .     # starts it now, and at every session start from then on
 ```
+
+Each project gets its own page; the session start message links it. URLs carry a hashed project id, not the folder name.
 
 ## Desktop app
 

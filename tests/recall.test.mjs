@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 process.env.RECALL_HOME = mkdtempSync(join(tmpdir(), 'recall-test-'));
 const store = await import('../plugin/scripts/db.mjs');
 const { compress, parseModelJson } = await import('../plugin/scripts/compress.mjs');
-const { handleHook, buildContext, viewerUrl } = await import('../plugin/scripts/recall.mjs');
+const { handleHook, buildContext, viewerUrl, newer, VERSION } = await import('../plugin/scripts/recall.mjs');
 const { handle } = await import('../plugin/scripts/mcp.mjs');
 const { importClaudeMem } = await import('../plugin/scripts/import.mjs');
 const { parseTranscript, recordTranscript } = await import('../plugin/scripts/transcript.mjs');
@@ -152,4 +152,12 @@ test('hooks remember the project folder for the viewer header', () => {
   handleHook('tool', { session_id: 'c1', cwd: '/work/shop', tool_name: 'Bash', tool_input: 'ls' }, db);
   assert.equal(store.projectPath(db, 'shop'), '/work/shop');
   assert.equal(store.projectPath(db, 'nope'), null);
+});
+
+test('version compare for the update check', () => {
+  assert.equal(newer('1.10.0', '1.9.3'), true);
+  assert.equal(newer('1.1.0', '1.1.0'), false);
+  assert.equal(newer('1.0.9', '1.1.0'), false);
+  assert.equal(newer('2.0', '1.9.9'), true);
+  assert.match(VERSION, /^\d+\.\d+\.\d+$/);
 });
