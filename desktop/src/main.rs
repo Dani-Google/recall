@@ -15,7 +15,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{image::Image, AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 
-const VIEWER_URL: &str = "http://localhost:37800";
+const VIEWER_URL: &str = "http://localhost:7777";
 const IDLE_MS: i64 = 120_000;
 const POLL: Duration = Duration::from_secs(3);
 

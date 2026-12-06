@@ -14,7 +14,7 @@ Everything lives in one local SQLite file. There are no background services to k
 | Part | What it does |
 |---|---|
 | `plugin/` | Claude Code plugin with hooks, an MCP server and the `recall` CLI (Node ≥ 22.13, zero dependencies) |
-| `viewer/` | Next.js web viewer on `localhost:37800`: overview, live feed, search, project pages |
+| `viewer/` | Next.js web viewer on `localhost:7777`: overview, live feed, search, project pages |
 | `desktop/` | Tauri tray app. It spots new Claude sessions, asks whether to record them, and lets you browse memory by project and date |
 
 ## How it works
@@ -91,7 +91,7 @@ The import opens `~/.claude-mem/claude-mem.db` **read-only** and copies observat
 ## Viewer
 
 ```bash
-cd viewer && npm install && npm run build && npm start   # http://localhost:37800
+cd viewer && npm install && npm run build && npm start   # http://localhost:7777
 ```
 
 ## Desktop app
