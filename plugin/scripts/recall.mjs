@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Recall CLI: Claude Code hook handler, MCP server and user commands.
-import { readFileSync, appendFileSync, mkdirSync, statSync, existsSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, appendFileSync, mkdirSync, statSync, existsSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -498,4 +498,6 @@ export async function main(argv = process.argv.slice(2)) {
 }
 
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-if (process.argv[1] && same(resolve(process.argv[1]), SELF)) main();
+// realpath: npm link and global shims may start us through a symlink.
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+if (process.argv[1] && same(real(process.argv[1]), real(SELF))) main();
