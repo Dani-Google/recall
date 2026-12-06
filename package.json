@@ -1,13 +1,29 @@
 {
-  "name": "recall-memory",
+  "name": "@radaz-tech/recall",
   "version": "1.0.0",
   "description": "Persistent memory for Claude Code. Local SQLite + FTS5, zero runtime dependencies.",
   "type": "module",
   "license": "MIT",
-  "bin": { "recall": "plugin/scripts/recall.mjs" },
-  "engines": { "node": ">=22.13" },
+  "bin": {
+    "recall": "plugin/scripts/recall.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "test": "node --test tests/",
     "viewer": "npm --prefix viewer run dev"
+  },
+  "files": [
+    "plugin/",
+    ".claude-plugin/",
+    "assets/logo.svg"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ks-rdz-07/recall.git"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

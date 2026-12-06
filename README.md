@@ -42,7 +42,7 @@ MCP              ─► recall_search · recall_get · recall_recent
 
 Restart Claude Code. That's it: memory builds as you work.
 
-Optional: put the CLI on your PATH with `npm link` in the repo root (or run `node plugin/scripts/recall.mjs`).
+Optional: put the CLI on your PATH with `npm i -g @radaz-tech/recall` (or `npm link` in the repo root) (or run `node plugin/scripts/recall.mjs`).
 
 ## CLI
 
