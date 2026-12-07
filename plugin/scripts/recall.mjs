@@ -539,8 +539,7 @@ export async function main(argv = process.argv.slice(2)) {
               if (s && s.pending === 0) ok(`claude-mem synced (${s.observations} observations)`);
               else if (s) warn(`${s.pending} new rows ${c.gray('→ recall import')}`);
               else warn(`claude-mem data found ${c.gray('→ recall import')}`);
-        }
-          
+        }          
       return;
     }
     case 'viewer': {
