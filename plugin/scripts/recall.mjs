@@ -546,7 +546,10 @@ export async function main(argv = process.argv.slice(2)) {
       try { r = await ensureViewer(cfg); } catch (e) { spin?.stop(); return fail(e.message); }
       spin?.stop();
       if (r === 'not built') return fail(`build it first: cd "${cfg.viewerDir}" && npm install && npm run build`);
-      return ok(`viewer ${r}: ${viewerUrl(cfg, project || here())}`);
+      const target = project || here();
+      // Match the viewer's project lookup: a folder alone is not stored memory.
+      const known = store.stats(db).projects.some(p => p.project === target);
+      return ok(`viewer ${r}: ${viewerUrl(cfg, known ? target : undefined)}`);
     }
     case 'upgrade': {
       let latest;
